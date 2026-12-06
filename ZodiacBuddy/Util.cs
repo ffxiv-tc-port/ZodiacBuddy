@@ -1,4 +1,5 @@
-﻿using FFXIVClientStructs.FFXIV.Client.Game;
+﻿using Dalamud.Bindings.ImGui;
+using FFXIVClientStructs.FFXIV.Client.Game;
 using FFXIVClientStructs.FFXIV.Component.GUI;
 using System;
 using System.Collections.Generic;
@@ -13,6 +14,17 @@ internal static class Util
 {
     // 只在框架執行緒（AddonLifecycle 回呼）使用，不加鎖。
     private static readonly HashSet<string> WarnedNodeMismatch = [];
+
+    /// <summary>
+    ///     Scale a size written for the default 16 px font to the current font size (already includes GlobalScale).
+    ///     Only valid inside an ImGui frame. Not for <c>Window.Size</c>, which the framework multiplies again.
+    /// </summary>
+    /// <param name="px">Size at the default font size.</param>
+    /// <returns>Scaled size.</returns>
+    public static float Scale(float px)
+    {
+        return px * ImGui.GetFontSize() / 16f;
+    }
 
     /// <summary>
     ///     Return the node as a text node, or null when it is missing or not a text node.

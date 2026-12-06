@@ -1,6 +1,7 @@
 using Dalamud.Bindings.ImGui;
 using Dalamud.Game.Text;
 using Dalamud.Interface.Colors;
+using Dalamud.Interface.Utility;
 using Dalamud.Interface.Windowing;
 using FFXIVClientStructs.FFXIV.Client.UI;
 using System;
@@ -21,7 +22,13 @@ internal class ConfigWindow : Window
         RespectCloseHotkey = true;
 
         SizeCondition = ImGuiCond.FirstUseEver;
-        Size = new Vector2(740, 490);
+    }
+
+    /// <inheritdoc />
+    public override void PreDraw()
+    {
+        // 框架會再乘一次 GlobalScale，所以先除掉；建構子沒有 ImGui context，只能在這裡算。
+        Size = new Vector2(740, 490) * ImGui.GetFontSize() / 16f / ImGuiHelpers.GlobalScale;
     }
 
     /// <inheritdoc />
@@ -74,7 +81,7 @@ internal class ConfigWindow : Window
             Service.Configuration.Save();
         }
 
-        ImGui.SetNextItemWidth(200f);
+        ImGui.SetNextItemWidth(Util.Scale(200f));
         if (ImGui.Combo("聊天頻道", ref current, names, names.Length))
         {
             Service.Configuration.ChatType = channels[current];
@@ -113,7 +120,7 @@ internal class ConfigWindow : Window
             Service.Configuration.Save();
         }
 
-        ImGui.PushItemWidth(150f);
+        ImGui.PushItemWidth(Util.Scale(150f));
         var progressSize = Service.Configuration.InformationWindow.ProgressSize;
         if (ImGui.SliderInt("光之進度條大小", ref progressSize, 80, 500))
         {
@@ -149,18 +156,14 @@ internal class ConfigWindow : Window
 
     private void DrawBonusLight()
     {
-        string status;
-        Vector4 statusColor;
-        if (Service.BonusLightManager.LastRequestIsSuccess)
-        {
-            status = "正常";
-            statusColor = ImGuiColors.HealerGreen;
-        }
-        else
-        {
-            status = "錯誤";
-            statusColor = ImGuiColors.DalamudRed;
-        }
+        var (status, statusColor) = Service.Configuration.BonusLight.DisplayBonusDuty
+            ? Service.BonusLightManager.LastRequestIsSuccess switch
+            {
+                null => ("尚未連線", ImGuiColors.DalamudGrey),
+                true => ("正常", ImGuiColors.HealerGreen),
+                false => ("錯誤", ImGuiColors.DalamudRed),
+            }
+            : ("未啟用", ImGuiColors.DalamudGrey);
 
         ImGui.Text("提示：光之加成資訊由社群共同回報彙整。");
         ImGui.Text("伺服器狀態：");
@@ -180,8 +183,10 @@ internal class ConfigWindow : Window
             ImGui.SetTooltip(
                 "台服預設：關閉（不與外部伺服器連線）。\n" +
                 "啟用後，插件會與社群伺服器 zodiac-buddy-db.fly.dev 通訊：\n" +
-                "取得目前擁有光之加成的副本清單，並回報你偵測到的\n" +
-                "結果。回報內容包含你的角色 Content ID（未經雜湊處理）。\n" +
+                "登入期間每 5 分鐘取得目前擁有光之加成的副本清單，並回報你偵測到的結果。\n" +
+                "回報內容：資料中心、原始世界、副本、偵測時間，以及角色 Content ID 的\n" +
+                "SHA-256 雜湊（不是明文，但固定不變，可用來辨認是同一個角色）。\n" +
+                "伺服器也看得到你的 IP 位址。\n" +
                 "若不希望任何資料傳送到該伺服器，請保持關閉。");
         }
 
@@ -201,7 +206,7 @@ internal class ConfigWindow : Window
             Service.Configuration.Save();
         }
 
-        ImGui.SetNextItemWidth(150f);
+        ImGui.SetNextItemWidth(Util.Scale(150f));
         var soundId = Service.Configuration.BonusLight.LightBonusNotificationSound;
         if (ImGui.SliderInt("##LightBonusSound", ref soundId, 1, 16, "<se.%d>"))
         {

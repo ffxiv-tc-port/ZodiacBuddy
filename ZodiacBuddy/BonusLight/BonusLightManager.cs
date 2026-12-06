@@ -69,9 +69,9 @@ public class BonusLightManager : IDisposable
     }
 
     /// <summary>
-    ///     Gets a value indicating whether if the last request was successful.
+    ///     Gets a value indicating whether if the last request was successful; null until the first request completes.
     /// </summary>
-    public bool LastRequestIsSuccess { get; private set; } = true;
+    public bool? LastRequestIsSuccess { get; private set; }
 
     private static BonusLightConfiguration LightConfiguration
         => Service.Configuration.BonusLight;

@@ -110,7 +110,8 @@ public abstract class InformationWindow
 
         var vector = ImGui.CalcTextSize(relicName) with {Y = 0f};
 
-        return vector.X < 80 ? new Vector2(80, 0) : vector;
+        var minWidth = Util.Scale(80);
+        return vector.X < minWidth ? new Vector2(minWidth, 0) : vector;
     }
 
     private void DisplayBonusLight()
