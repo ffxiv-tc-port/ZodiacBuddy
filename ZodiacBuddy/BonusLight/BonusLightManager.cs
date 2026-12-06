@@ -1,7 +1,5 @@
 ﻿using FFXIVClientStructs.FFXIV.Client.UI;
-using Newtonsoft.Json;
 using System;
-using System.Collections.Generic;
 using System.Threading;
 using ZodiacBuddy.Stages.Brave;
 using ZodiacBuddy.Stages.Novus;
@@ -139,31 +137,6 @@ public class BonusLightManager : IDisposable
     private void OnLogout(int type, int code)
     {
         ResetBonus();
-    }
-
-    private void OnLastReportResponse(string content)
-    {
-        var reports = JsonConvert.DeserializeObject<List<Report>>(content);
-        if (reports == null || reports.Count == 0)
-        {
-            return;
-        }
-
-        var listUpdated = new List<string> {"偵測到新的光之加成"};
-        foreach (var report in reports)
-        {
-            if (ReportStillActive(report.Date) &&
-                BonusLightDuty.TryGetValue(report.TerritoryId, out var duty) &&
-                LightConfiguration.TryAddActiveBonus(report.TerritoryId))
-            {
-                listUpdated.Add($" {duty!.DutyName}"); // This '' is an arrow in game
-            }
-        }
-
-        if (listUpdated.Count > 1)
-        {
-            NotifyLightBonus(listUpdated.ToArray());
-        }
     }
 
     private bool ReportStillActive(DateTime reportDateTime)
