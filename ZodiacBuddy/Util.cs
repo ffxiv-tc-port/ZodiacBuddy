@@ -27,31 +27,45 @@ internal static class Util
     ];
 
     /// <summary>
-    ///     Return the item equipped on the slot id.
+    ///     Read a copy of the item equipped on the slot id. Never throws for an unreadable slot (every-frame path).
     /// </summary>
     /// <param name="index">Slot index of the desired item.</param>
-    /// <returns>Equipped item on the slot or the default item 0.</returns>
-    public static unsafe InventoryItem GetEquippedItem(int index)
+    /// <param name="item">Copy of the equipped item, or default when unreadable.</param>
+    /// <returns>False when the inventory, the container or the slot is not available.</returns>
+    public static unsafe bool TryGetEquippedItem(int index, out InventoryItem item)
     {
+        item = default;
+
         var im = InventoryManager.Instance();
         if (im == null)
         {
-            throw new Exception("InventoryManager was null");
+            return false;
         }
 
         var equipped = im->GetInventoryContainer(InventoryType.EquippedItems);
         if (equipped == null)
         {
-            throw new Exception("EquippedItems was null");
+            return false;
         }
 
         var slot = equipped->GetInventorySlot(index);
         if (slot == null)
         {
-            throw new Exception($"InventorySlot{index} was null");
+            return false;
         }
 
-        return *slot;
+        item = *slot;
+        return true;
+    }
+
+    /// <summary>
+    ///     Return the item equipped on the slot id; an unreadable slot counts as nothing equipped.
+    /// </summary>
+    /// <param name="index">Slot index of the desired item.</param>
+    /// <returns>Equipped item on the slot or the default item 0.</returns>
+    public static InventoryItem GetEquippedItem(int index)
+    {
+        return TryGetEquippedItem(index, out var item) ? item : default;
     }
 
     public static (DateTime, DateTime)? CurrentBonusLightWindow()

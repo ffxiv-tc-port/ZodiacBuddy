@@ -115,8 +115,11 @@ internal class BraveManager : IDisposable
                 return;
             }
 
-            var mainhand = Util.GetEquippedItem(0);
-            var offhand = Util.GetEquippedItem(1);
+            if (!Util.TryGetEquippedItem(0, out var mainhand) || !Util.TryGetEquippedItem(1, out var offhand))
+            {
+                window.ShowWindow = false;
+                return;
+            }
 
             var shouldShowWindow =
                 BraveRelic.Items.ContainsKey(mainhand.ItemId) ||
