@@ -46,8 +46,7 @@ public sealed class ZodiacBuddyPlugin : IDalamudPlugin
 
         Service.BonusLightManager = new BonusLightManager();
 
-        // 建構子擲例外時 Dalamud 不呼叫 Dispose：BonusLightManager 的計時器要在這裡自己停，
-        // 否則卸不掉、開關開著時還會繼續對外輪詢。
+        // 建構子擲例外時 Dalamud 不呼叫 Dispose：BonusLightManager 的計時器要在這裡自己停，否則卸不掉。
         try
         {
             animusBuddy = new AtmaManager();

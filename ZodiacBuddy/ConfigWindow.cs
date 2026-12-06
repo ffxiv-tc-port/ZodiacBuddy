@@ -1,6 +1,5 @@
 using Dalamud.Bindings.ImGui;
 using Dalamud.Game.Text;
-using Dalamud.Interface.Colors;
 using Dalamud.Interface.Utility;
 using Dalamud.Interface.Windowing;
 using FFXIVClientStructs.FFXIV.Client.UI;
@@ -156,38 +155,23 @@ internal class ConfigWindow : Window
 
     private void DrawBonusLight()
     {
-        var (status, statusColor) = Service.Configuration.BonusLight.DisplayBonusDuty
-            ? Service.BonusLightManager.LastRequestIsSuccess switch
-            {
-                null => ("尚未連線", ImGuiColors.DalamudGrey),
-                true => ("正常", ImGuiColors.HealerGreen),
-                false => ("錯誤", ImGuiColors.DalamudRed),
-            }
-            : ("未啟用", ImGuiColors.DalamudGrey);
-
-        ImGui.Text("提示：光之加成資訊由社群共同回報彙整。");
-        ImGui.Text("伺服器狀態：");
-        ImGui.SameLine();
-        ImGui.TextColored(statusColor, status);
+        ImGui.TextWrapped("光之加成只用本機偵測：你在副本中獲得的光之強度高於平常時記下該副本，加成時段結束（每 2 小時）或登出時清空。");
+        ImGui.TextWrapped("已移除第三方社群伺服器連線：不會取得其他玩家的回報，也不會上傳任何資料。");
         ImGui.Spacing();
 
         var displayBonusDuty = Service.Configuration.BonusLight.DisplayBonusDuty;
-        if (ImGui.Checkbox("分享並顯示光之加成副本（社群伺服器）", ref displayBonusDuty))
+        if (ImGui.Checkbox("在資訊視窗列出偵測到的光之加成副本", ref displayBonusDuty))
         {
             Service.Configuration.BonusLight.DisplayBonusDuty = displayBonusDuty;
+            Service.Configuration.BonusLight.CommunitySyncRemovalNoticeShown = true;
             Service.Configuration.Save();
         }
 
         if (ImGui.IsItemHovered())
         {
             ImGui.SetTooltip(
-                "台服預設：關閉（不與外部伺服器連線）。\n" +
-                "啟用後，插件會與社群伺服器 zodiac-buddy-db.fly.dev 通訊：\n" +
-                "登入期間每 5 分鐘取得目前擁有光之加成的副本清單，並回報你偵測到的結果。\n" +
-                "回報內容：資料中心、原始世界、副本、偵測時間，以及角色 Content ID 的\n" +
-                "SHA-256 雜湊（不是明文，但固定不變，可用來辨認是同一個角色）。\n" +
-                "伺服器也看得到你的 IP 位址。\n" +
-                "若不希望任何資料傳送到該伺服器，請保持關閉。");
+                "預設關閉。只影響資訊視窗是否列出清單；\n" +
+                "偵測到加成時的聊天提示與音效照下方設定。");
         }
 
         ImGui.Separator();

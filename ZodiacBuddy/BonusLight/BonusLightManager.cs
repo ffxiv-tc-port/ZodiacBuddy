@@ -1,14 +1,8 @@
 ﻿using FFXIVClientStructs.FFXIV.Client.UI;
-using LitJWT;
-using LitJWT.Algorithms;
 using Newtonsoft.Json;
 using System;
 using System.Collections.Generic;
-using System.Net.Http;
-using System.Security.Cryptography;
-using System.Text;
 using System.Threading;
-using System.Threading.Tasks;
 using ZodiacBuddy.Stages.Brave;
 using ZodiacBuddy.Stages.Novus;
 
@@ -16,41 +10,17 @@ namespace ZodiacBuddy.BonusLight;
 
 /// <summary>
 ///     Manager for tracking bonus light.
+///     只用本機偵測：刻意不連任何第三方伺服器（上游的社群同步無法確認適用台服，且回報會送出角色識別碼）。
 /// </summary>
 public class BonusLightManager : IDisposable
 {
-    private const string BaseUri = "https://zodiac-buddy-db.fly.dev";
-
-    // 同一原因連續失敗時只記第一次與每 10 次。
-    private const int FailureLogInterval = 10;
-
-    // 預設的 100 秒對「每 5 分鐘輪詢一次」太長：失敗要早一點反映到設定視窗的伺服器狀態燈。
-    private static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(20);
-
-    private readonly JwtEncoder encoder;
-
-    // 失敗記錄的去重狀態由執行緒集區上的 Send continuation 讀寫，一律在此鎖內進行。
-    private readonly object failureLogLock = new();
-    private readonly HttpClient httpClient;
     private readonly Timer resetTimer;
-    private Timer? checkTimer;
-    private string? lastFailureReason;
-    private int repeatedFailureCount;
 
     /// <summary>
     ///     Initializes a new instance of the <see cref="BonusLightManager" /> class.
     /// </summary>
     public BonusLightManager()
     {
-        // Congrats, you found the secret key.
-        var algoKey = Encoding.UTF8.GetBytes(
-            "BE11C9E53416BB9B9FB99B33C" +
-            "5B8AF0FA6A55CABB3F33774E3" +
-            "437AE83BF4E8DB");
-
-        encoder = new JwtEncoder(new HS256Algorithm(algoKey));
-        httpClient = new HttpClient {Timeout = RequestTimeout};
-
         var timeOfDay = DateTime.UtcNow.TimeOfDay;
         var nextEvenHour = timeOfDay.Hours % 2 == 0
             ? TimeSpan.FromHours(timeOfDay.Hours + 2)
@@ -68,11 +38,6 @@ public class BonusLightManager : IDisposable
         resetTimer = new Timer(_ => ResetBonus(), null, delta, TimeSpan.FromHours(2));
     }
 
-    /// <summary>
-    ///     Gets a value indicating whether if the last request was successful; null until the first request completes.
-    /// </summary>
-    public bool? LastRequestIsSuccess { get; private set; }
-
     private static BonusLightConfiguration LightConfiguration
         => Service.Configuration.BonusLight;
 
@@ -82,8 +47,6 @@ public class BonusLightManager : IDisposable
         Service.ClientState.Login -= OnLogin;
         Service.ClientState.Logout -= OnLogout;
         resetTimer.Dispose();
-        checkTimer?.Dispose();
-        httpClient.Dispose();
     }
 
     /// <summary>
@@ -102,13 +65,13 @@ public class BonusLightManager : IDisposable
 
         NotifyLightBonus([message]);
 
-        // Don't report/add incomplete duty
+        // Don't add incomplete duty
         if (!onDutyFromBeginning || detectionTime == null)
         {
             return;
         }
 
-        // Don't report/add past bonus
+        // Don't add past bonus
         // Remove 5s to ignore the 5 first second of a new window
         // (Reduce false positive due to networking/loading)
         var reportTime = ((DateTime)detectionTime).AddSeconds(-5);
@@ -118,46 +81,6 @@ public class BonusLightManager : IDisposable
         }
 
         LightConfiguration.TryAddActiveBonus(territoryId);
-
-        SendReport(territoryId, (DateTime)detectionTime);
-    }
-
-    /// <summary>
-    ///     Send a new bonus light event to the server.
-    /// </summary>
-    /// <param name="territoryId">Id of the duty with the light bonus.</param>
-    /// <param name="detectionTime">DateTime of the detection.</param>
-    private void SendReport(uint territoryId, DateTime detectionTime)
-    {
-        // 台服加固：DisplayBonusDuty 關閉時完全不對外連線，連匿名化後的回報也不送。
-        // 這是把「外部社群伺服器回報預設關」真正落實的閘門——只改 DisplayBonusDuty 的顯示旗標並不會擋住這條網路路徑。
-        // JWT 的 sub 送的是 ContentId 的 SHA-256 雜湊而非明文，但本閘門照舊保留（不連線優於送匿名化資料）。
-        if (!LightConfiguration.DisplayBonusDuty)
-        {
-            return;
-        }
-
-        if (Service.Objects.LocalPlayer == null)
-        {
-            return;
-        }
-
-        if (Service.Objects.LocalPlayer.HomeWorld is {RowId: 0})
-        {
-            return;
-        }
-
-        var datacenter = Service.Objects.LocalPlayer.HomeWorld.Value.DataCenter.RowId;
-        var world = Service.Objects.LocalPlayer.HomeWorld.RowId;
-
-        var report = new Report(datacenter, world, territoryId, detectionTime);
-        var content = JsonConvert.SerializeObject(report);
-
-        var request = new HttpRequestMessage(HttpMethod.Post, $"{BaseUri}/reports/");
-        request.Headers.Add("x-access-token", GenerateJWT());
-        request.Content = new StringContent(content, Encoding.UTF8, "application/json");
-
-        Send(request, null);
     }
 
     /// <summary>
@@ -197,45 +120,24 @@ public class BonusLightManager : IDisposable
         LightConfiguration.ClearActiveBonus();
     }
 
-    /// <summary>
-    ///     Retrieve the last report about light bonus for the current datacenter.
-    /// </summary>
-    private void RetrieveLastReport()
+    // 舊版開過社群同步的使用者：登入後在聊天欄說明一次連線已移除，旗標存檔後不再出現。
+    private void OnLogin()
     {
-        // 台服加固：DisplayBonusDuty 關閉時不向社群伺服器輪詢（原本每 5 分鐘一次的 GET /reports/active）。
-        // 計時器照常存在但在此 no-op，使用者於 UI 開啟後下一次 tick 即恢復，關閉後也立即停止。
-        if (!LightConfiguration.DisplayBonusDuty)
+        if (!LightConfiguration.DisplayBonusDuty || LightConfiguration.CommunitySyncRemovalNoticeShown)
         {
             return;
         }
 
-        Service.Framework.RunOnFrameworkThread(() =>
-        {
-            if (Service.Objects.LocalPlayer == null)
-            {
-                return;
-            }
-
-            if (Service.Objects.LocalPlayer.HomeWorld.RowId is 0)
-            {
-                return;
-            }
-
-            var request = new HttpRequestMessage(HttpMethod.Get, $"{BaseUri}/reports/active");
-
-            Send(request, OnLastReportResponse);
-        });
-    }
-
-    private void OnLogin()
-    {
-        checkTimer?.Dispose();
-        checkTimer = new Timer(_ => RetrieveLastReport(), null, TimeSpan.FromSeconds(2), TimeSpan.FromMinutes(5));
+        LightConfiguration.CommunitySyncRemovalNoticeShown = true;
+        Service.Configuration.Save();
+        Service.Plugin.PrintMessage(
+            "光之加成的社群伺服器同步已移除：插件不再向第三方伺服器取得或回報光之加成。" +
+            "資訊視窗只會列出你自己在副本中偵測到的加成。" +
+            "原因：該伺服器的資料無法確認適用於台服，回報也會送出可辨認角色的識別碼。");
     }
 
     private void OnLogout(int type, int code)
     {
-        checkTimer?.Dispose();
         ResetBonus();
     }
 
@@ -272,103 +174,5 @@ public class BonusLightManager : IDisposable
             : TimeSpan.FromHours(timeOfDay.Hours - 1);
         var deltaSinceLastEvenHour = timeOfDay - lastEvenHour;
         return reportDateTime >= DateTime.UtcNow.Subtract(deltaSinceLastEvenHour);
-    }
-
-    private void Send(HttpRequestMessage request, Action<string>? successCallback)
-    {
-        Task.Run(async () =>
-        {
-            try
-            {
-                var response = await httpClient.SendAsync(request);
-                var content = await response.Content.ReadAsStringAsync();
-
-                LastRequestIsSuccess = response.IsSuccessStatusCode;
-                if (!response.IsSuccessStatusCode)
-                {
-                    LogFailureThrottled(request, $"HTTP {response.StatusCode:D}", content);
-                    return;
-                }
-
-                ResetFailureLog();
-                Service.PluginLog.Verbose($"{request.RequestUri} => [{response.StatusCode:D}] {content}");
-                successCallback?.Invoke(content);
-            }
-            catch (HttpRequestException e)
-            {
-                LogFailureThrottled(request, $"{e.GetType().Name}：{e.Message}", e.ToString(), true);
-                LastRequestIsSuccess = false;
-            }
-            catch (OperationCanceledException)
-            {
-                // Timeout 到期與卸載時的取消都走這裡（TaskCanceledException 是它的子類）。
-                LastRequestIsSuccess = false;
-                LogFailureThrottled(request, $"逾時或已取消（上限 {RequestTimeout.TotalSeconds:F0} 秒）");
-            }
-            catch (Exception e)
-            {
-                // 這是 fire-and-forget 的 Task：漏接任何例外都會變成未觀察的 Task 例外，
-                // 而且 LastRequestIsSuccess 會停在上一次的值，讓設定視窗的狀態燈說謊。
-                LastRequestIsSuccess = false;
-                LogFailureThrottled(request, $"{e.GetType().Name}：{e.Message}");
-            }
-        });
-    }
-
-    private void ResetFailureLog()
-    {
-        lock (failureLogLock)
-        {
-            lastFailureReason = null;
-            repeatedFailureCount = 0;
-        }
-    }
-
-    // asError 只改記錄等級，去重計數 Warning 與 Error 共用。
-    private void LogFailureThrottled(HttpRequestMessage request, string reason, string? detail = null, bool asError = false)
-    {
-        int count;
-        lock (failureLogLock)
-        {
-            repeatedFailureCount = reason == lastFailureReason ? repeatedFailureCount + 1 : 1;
-            lastFailureReason = reason;
-            count = repeatedFailureCount;
-        }
-
-        // 只記第一次與每 FailureLogInterval 次，長期失敗才不會每 5 分鐘洗一行。
-        if (count != 1 && count % FailureLogInterval != 0)
-        {
-            return;
-        }
-
-        var suffix = detail is null ? string.Empty : $" {detail}";
-        var message = $"{request.RequestUri} => 要求失敗（連續第 {count} 次）：{reason}{suffix}";
-
-        if (asError)
-        {
-            Service.PluginLog.Error(message);
-        }
-        else
-        {
-            Service.PluginLog.Warning(message);
-        }
-    }
-
-    private string GenerateJWT()
-    {
-        var bytes = BitConverter.GetBytes(Service.PlayerState.ContentId);
-        var hash = SHA256.HashData(bytes);
-        var sub = Convert.ToHexString(hash);
-
-        var payload = new Dictionary<string, object>
-        {
-            {"sub", sub},
-            {"aud", "ZodiacBuddy"},
-            {"iss", "ZodiacBuddyDB"},
-            {"iat", DateTimeOffset.UtcNow.ToUnixTimeSeconds()},
-            {"version", 3}, // message version to compare with the server
-        };
-
-        return encoder.Encode(payload, TimeSpan.FromMinutes(15));
     }
 }
