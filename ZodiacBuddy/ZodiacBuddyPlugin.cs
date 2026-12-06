@@ -45,9 +45,22 @@ public sealed class ZodiacBuddyPlugin : IDalamudPlugin
             new CommandInfo(OnCommand) {HelpMessage = "開啟視窗以編輯各項設定。", ShowInHelp = true});
 
         Service.BonusLightManager = new BonusLightManager();
-        animusBuddy = new AtmaManager();
-        novusManager = new NovusManager();
-        braveManager = new BraveManager();
+
+        // 建構子擲例外時 Dalamud 不呼叫 Dispose：BonusLightManager 的計時器要在這裡自己停，
+        // 否則卸不掉、開關開著時還會繼續對外輪詢。
+        try
+        {
+            animusBuddy = new AtmaManager();
+            novusManager = new NovusManager();
+            braveManager = new BraveManager();
+        }
+        catch
+        {
+            novusManager?.Dispose();
+            animusBuddy?.Dispose();
+            Service.BonusLightManager.Dispose();
+            throw;
+        }
     }
 
     /// <inheritdoc />
