@@ -63,19 +63,25 @@ public abstract class InformationWindow
             ? ImGuiWindowFlags.NoInputs
             : ImGuiWindowFlags.None;
 
-        if (ImGui.Begin(Name, flags))
+        // 直接掛在 UiBuilder.Draw：擲例外時 Dalamud 只記錄、不回收 Begin，所以 End 放 finally。
+        try
         {
-            DisplayRelicInfo(MainHandItem);
-            DisplayRelicInfo(OffhandItem);
-            DisplayBonusLight();
-
-            if (!InfoWindowConfiguration.ManualSize)
+            if (ImGui.Begin(Name, flags))
             {
-                ImGui.SetWindowSize(Name, Vector2.Zero);
+                DisplayRelicInfo(MainHandItem);
+                DisplayRelicInfo(OffhandItem);
+                DisplayBonusLight();
+
+                if (!InfoWindowConfiguration.ManualSize)
+                {
+                    ImGui.SetWindowSize(Name, Vector2.Zero);
+                }
             }
         }
-
-        ImGui.End();
+        finally
+        {
+            ImGui.End();
+        }
     }
 
     /// <summary>
@@ -114,7 +120,8 @@ public abstract class InformationWindow
             return;
         }
 
-        if (BonusConfiguration.ActiveBonus.Count > 0)
+        var activeBonus = BonusConfiguration.ActiveBonus;
+        if (activeBonus.Count > 0)
         {
             ImGui.PushFont(UiBuilder.IconFont);
             ImGui.TextColored(ImGuiColors.DalamudYellow, FontAwesomeIcon.Lightbulb.ToIconString());
@@ -140,9 +147,14 @@ public abstract class InformationWindow
                 ImGui.Text($"找不到光之加成時段，這是一個 bug。");
             }
 
-            foreach (var territoryId in BonusConfiguration.ActiveBonus)
+            foreach (var territoryId in activeBonus)
             {
-                var dutyName = BonusLightDuty.GetValue(territoryId).DutyName
+                if (!BonusLightDuty.TryGetValue(territoryId, out var duty) || duty == null)
+                {
+                    continue;
+                }
+
+                var dutyName = duty.DutyName
                     .Replace("Œ", "Oe")
                     .Replace("œ", "oe");
                 ImGui.Text($"\"{dutyName}\"");

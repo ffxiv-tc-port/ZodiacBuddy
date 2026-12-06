@@ -95,7 +95,7 @@ public class BonusLightManager : IDisposable
     /// <param name="message">Message to display.</param>
     public void AddLightBonus(uint territoryId, DateTime? detectionTime, bool onDutyFromBeginning, string message)
     {
-        if (LightConfiguration.ActiveBonus.Contains(territoryId))
+        if (LightConfiguration.HasActiveBonus(territoryId))
         {
             return;
         }
@@ -117,7 +117,7 @@ public class BonusLightManager : IDisposable
             return;
         }
 
-        LightConfiguration.ActiveBonus.Add(territoryId);
+        LightConfiguration.TryAddActiveBonus(territoryId);
 
         SendReport(territoryId, (DateTime)detectionTime);
     }
@@ -194,7 +194,7 @@ public class BonusLightManager : IDisposable
 
     private void ResetBonus()
     {
-        LightConfiguration.ActiveBonus.Clear();
+        LightConfiguration.ClearActiveBonus();
     }
 
     /// <summary>
@@ -252,9 +252,8 @@ public class BonusLightManager : IDisposable
         {
             if (ReportStillActive(report.Date) &&
                 BonusLightDuty.TryGetValue(report.TerritoryId, out var duty) &&
-                !LightConfiguration.ActiveBonus.Contains(report.TerritoryId))
+                LightConfiguration.TryAddActiveBonus(report.TerritoryId))
             {
-                LightConfiguration.ActiveBonus.Add(report.TerritoryId);
                 listUpdated.Add($" {duty!.DutyName}"); // This '' is an arrow in game
             }
         }

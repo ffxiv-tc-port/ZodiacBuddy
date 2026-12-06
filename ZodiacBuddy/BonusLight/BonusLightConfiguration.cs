@@ -1,4 +1,5 @@
 ﻿using Newtonsoft.Json;
+using System;
 using System.Collections.Generic;
 
 namespace ZodiacBuddy.BonusLight;
@@ -8,10 +9,56 @@ namespace ZodiacBuddy.BonusLight;
 /// </summary>
 public class BonusLightConfiguration
 {
+    private readonly object activeBonusLock = new();
+    private volatile uint[] activeBonus = [];
+
     /// <summary>
-    ///     Gets the list of Territory Id of duty with bonus of light.
+    ///     Gets a snapshot of the Territory Id of duty with bonus of light.
+    ///     Writers come from the framework thread, a timer thread and the thread pool: the array is never mutated,
+    ///     every write swaps the reference, so read it once into a local and enumerate that.
     /// </summary>
-    [JsonIgnore] public List<uint> ActiveBonus { get; } = [];
+    [JsonIgnore] public IReadOnlyList<uint> ActiveBonus => activeBonus;
+
+    /// <summary>
+    ///     Check whether a territory is in the active bonus list.
+    /// </summary>
+    /// <param name="territoryId">Territory ID.</param>
+    /// <returns>True if the territory currently has the bonus.</returns>
+    public bool HasActiveBonus(uint territoryId)
+    {
+        return Array.IndexOf(activeBonus, territoryId) >= 0;
+    }
+
+    /// <summary>
+    ///     Add a territory to the active bonus list.
+    /// </summary>
+    /// <param name="territoryId">Territory ID.</param>
+    /// <returns>False if it was already in the list.</returns>
+    public bool TryAddActiveBonus(uint territoryId)
+    {
+        lock (activeBonusLock)
+        {
+            var current = activeBonus;
+            if (Array.IndexOf(current, territoryId) >= 0)
+            {
+                return false;
+            }
+
+            activeBonus = [.. current, territoryId];
+            return true;
+        }
+    }
+
+    /// <summary>
+    ///     Clear the active bonus list.
+    /// </summary>
+    public void ClearActiveBonus()
+    {
+        lock (activeBonusLock)
+        {
+            activeBonus = [];
+        }
+    }
 
     /// <summary>
     ///     Gets or sets a value indicating whether to participate in the crowdsourced bonus-light feature.
