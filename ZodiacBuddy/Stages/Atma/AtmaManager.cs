@@ -131,36 +131,48 @@ internal class AtmaManager : IDisposable
         }
 
         var bookId = relicNote->RelicNoteId;
+        if (!BraveBook.TryGetValue(bookId, out var book))
+        {
+            Service.PluginLog.Debug($"RelicNote {bookId} is not in the brave book dataset");
+            return;
+        }
+
         var index = addon->CategoryList->SelectedItemIndex;
         var targetComponent = eventData->Target;
 
-        var selectedTarget = targetComponent switch
+        BraveTarget? match = targetComponent switch
         {
             // Enemies
-            _ when index == 0 && IsOwnerNode(targetComponent, addon->Enemy0.CheckBox) => BraveBook.GetValue(bookId).Enemies[0],
-            _ when index == 0 && IsOwnerNode(targetComponent, addon->Enemy1.CheckBox) => BraveBook.GetValue(bookId).Enemies[1],
-            _ when index == 0 && IsOwnerNode(targetComponent, addon->Enemy2.CheckBox) => BraveBook.GetValue(bookId).Enemies[2],
-            _ when index == 0 && IsOwnerNode(targetComponent, addon->Enemy3.CheckBox) => BraveBook.GetValue(bookId).Enemies[3],
-            _ when index == 0 && IsOwnerNode(targetComponent, addon->Enemy4.CheckBox) => BraveBook.GetValue(bookId).Enemies[4],
-            _ when index == 0 && IsOwnerNode(targetComponent, addon->Enemy5.CheckBox) => BraveBook.GetValue(bookId).Enemies[5],
-            _ when index == 0 && IsOwnerNode(targetComponent, addon->Enemy6.CheckBox) => BraveBook.GetValue(bookId).Enemies[6],
-            _ when index == 0 && IsOwnerNode(targetComponent, addon->Enemy7.CheckBox) => BraveBook.GetValue(bookId).Enemies[7],
-            _ when index == 0 && IsOwnerNode(targetComponent, addon->Enemy8.CheckBox) => BraveBook.GetValue(bookId).Enemies[8],
-            _ when index == 0 && IsOwnerNode(targetComponent, addon->Enemy9.CheckBox) => BraveBook.GetValue(bookId).Enemies[9],
+            _ when index == 0 && IsOwnerNode(targetComponent, addon->Enemy0.CheckBox) => book.Enemies[0],
+            _ when index == 0 && IsOwnerNode(targetComponent, addon->Enemy1.CheckBox) => book.Enemies[1],
+            _ when index == 0 && IsOwnerNode(targetComponent, addon->Enemy2.CheckBox) => book.Enemies[2],
+            _ when index == 0 && IsOwnerNode(targetComponent, addon->Enemy3.CheckBox) => book.Enemies[3],
+            _ when index == 0 && IsOwnerNode(targetComponent, addon->Enemy4.CheckBox) => book.Enemies[4],
+            _ when index == 0 && IsOwnerNode(targetComponent, addon->Enemy5.CheckBox) => book.Enemies[5],
+            _ when index == 0 && IsOwnerNode(targetComponent, addon->Enemy6.CheckBox) => book.Enemies[6],
+            _ when index == 0 && IsOwnerNode(targetComponent, addon->Enemy7.CheckBox) => book.Enemies[7],
+            _ when index == 0 && IsOwnerNode(targetComponent, addon->Enemy8.CheckBox) => book.Enemies[8],
+            _ when index == 0 && IsOwnerNode(targetComponent, addon->Enemy9.CheckBox) => book.Enemies[9],
             // Dungeons
-            _ when index == 1 && IsOwnerNode(targetComponent, addon->Dungeon0.CheckBox) => BraveBook.GetValue(bookId).Dungeons[0],
-            _ when index == 1 && IsOwnerNode(targetComponent, addon->Dungeon1.CheckBox) => BraveBook.GetValue(bookId).Dungeons[1],
-            _ when index == 1 && IsOwnerNode(targetComponent, addon->Dungeon2.CheckBox) => BraveBook.GetValue(bookId).Dungeons[2],
+            _ when index == 1 && IsOwnerNode(targetComponent, addon->Dungeon0.CheckBox) => book.Dungeons[0],
+            _ when index == 1 && IsOwnerNode(targetComponent, addon->Dungeon1.CheckBox) => book.Dungeons[1],
+            _ when index == 1 && IsOwnerNode(targetComponent, addon->Dungeon2.CheckBox) => book.Dungeons[2],
             // FATEs
-            _ when index == 2 && IsOwnerNode(targetComponent, addon->Fate0.CheckBox) => BraveBook.GetValue(bookId).Fates[0],
-            _ when index == 2 && IsOwnerNode(targetComponent, addon->Fate1.CheckBox) => BraveBook.GetValue(bookId).Fates[1],
-            _ when index == 2 && IsOwnerNode(targetComponent, addon->Fate2.CheckBox) => BraveBook.GetValue(bookId).Fates[2],
+            _ when index == 2 && IsOwnerNode(targetComponent, addon->Fate0.CheckBox) => book.Fates[0],
+            _ when index == 2 && IsOwnerNode(targetComponent, addon->Fate1.CheckBox) => book.Fates[1],
+            _ when index == 2 && IsOwnerNode(targetComponent, addon->Fate2.CheckBox) => book.Fates[2],
             // Leves
-            _ when index == 3 && IsOwnerNode(targetComponent, addon->Leve0.CheckBox) => BraveBook.GetValue(bookId).Leves[0],
-            _ when index == 3 && IsOwnerNode(targetComponent, addon->Leve1.CheckBox) => BraveBook.GetValue(bookId).Leves[1],
-            _ when index == 3 && IsOwnerNode(targetComponent, addon->Leve2.CheckBox) => BraveBook.GetValue(bookId).Leves[2],
-            _ => throw new ArgumentException($"Unexpected index and/or node: {index}, {(nint)targetComponent:X}"),
+            _ when index == 3 && IsOwnerNode(targetComponent, addon->Leve0.CheckBox) => book.Leves[0],
+            _ when index == 3 && IsOwnerNode(targetComponent, addon->Leve1.CheckBox) => book.Leves[1],
+            _ when index == 3 && IsOwnerNode(targetComponent, addon->Leve2.CheckBox) => book.Leves[2],
+            // 點到的不是目標勾選框（或分類不對）＝不是我們要處理的點擊，靜默略過。
+            _ => null,
         };
+
+        if (match is not { } selectedTarget)
+        {
+            return;
+        }
 
         var zoneName = !string.IsNullOrEmpty(selectedTarget.LocationName)
             ? $"{selectedTarget.LocationName}, {selectedTarget.ZoneName}"

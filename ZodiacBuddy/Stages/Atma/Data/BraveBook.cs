@@ -57,6 +57,17 @@ internal struct BraveBook
     }
 
     /// <summary>
+    ///     Gets the value associated with the specified key.
+    /// </summary>
+    /// <param name="bookId">RelicNote ID.</param>
+    /// <param name="book">Brave book data.</param>
+    /// <returns>True if the book is registered.</returns>
+    public static bool TryGetValue(uint bookId, out BraveBook book)
+    {
+        return Dataset.TryGetValue(bookId, out book);
+    }
+
+    /// <summary>
     ///     Gets all the available Trial of the Braves books.
     /// </summary>
     /// <returns>Brave book array.</returns>
