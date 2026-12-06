@@ -169,7 +169,7 @@ internal class NovusManager : IDisposable
 
         foreach (var lightLevel in BonusLightValues)
         {
-            if (!message.ToString().Contains(lightLevel.Message))
+            if (lightLevel.Message.Length == 0 || !message.ToString().Contains(lightLevel.Message))
             {
                 continue;
             }

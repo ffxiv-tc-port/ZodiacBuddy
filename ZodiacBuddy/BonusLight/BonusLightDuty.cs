@@ -85,7 +85,7 @@ public class BonusLightDuty
         {189, new BonusLightDuty(189, 48)}, // Amdapor Keep (Hard)
 
         // PVP
-        {376, new BonusLightDuty(376, 48)}, // The Borderland Ruins (Secure)
+        {1273, new BonusLightDuty(1273, 48)}, // The Borderland Ruins (Secure)；376 是改版前的舊 territory，台服 7.30 的副本搜尋器進的是 1273
 
         // Alliance Raids
         {151, new BonusLightDuty(151, 96)}, // The World of Darkness
@@ -98,9 +98,10 @@ public class BonusLightDuty
     {
         DefaultLightIntensity = defaultLightIntensity;
 
+        // 查不到列時名稱留空、不擲：靜態初始化失敗會讓整張表每次存取都擲例外；空名稱由 DebugTools 的檢查報出。
         DutyName = Service.DataManager.Excel.GetSheet<TerritoryType>()
-            .GetRow(territoryId)
-            .ContentFinderCondition.Value.Name.ExtractText();
+            .GetRowOrDefault(territoryId)?
+            .ContentFinderCondition.ValueNullable?.Name.ExtractText() ?? string.Empty;
     }
 
     /// <summary>
