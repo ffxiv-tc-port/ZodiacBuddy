@@ -75,7 +75,7 @@ internal class BraveManager : IDisposable
         // if (lightText == null)
         //     return;
 
-        var lightText = (AtkTextNode*)addon->UldManager.SearchNodeById(9);
+        var lightText = Util.AsTextNode(addon->UldManager.SearchNodeById(9), "RelicMagicite#9");
         if (lightText == null)
         {
             return;
@@ -84,7 +84,7 @@ internal class BraveManager : IDisposable
         if (Configuration.ShowNumbersInRelicMagicite)
         {
             var value = item.SpiritbondOrCollectability % 500;
-            lightText->SetText($"{lightText->NodeText}\n{value / 2}/40");
+            Util.AppendNodeText(lightText, $"\n{value / 2}/40");
         }
 
         if (!Configuration.DontPlayRelicMagiciteAnimation)
@@ -96,13 +96,13 @@ internal class BraveManager : IDisposable
         // if (analyzeText == null)
         //     return;
 
-        var analyzeText = (AtkTextNode*)addon->UldManager.SearchNodeById(8);
+        var analyzeText = Util.AsTextNode(addon->UldManager.SearchNodeById(8), "RelicMagicite#8");
         if (analyzeText == null)
         {
             return;
         }
 
-        analyzeText->SetText(lightText->NodeText.ToString());
+        Util.CopyNodeText(lightText, analyzeText);
     }
 
     private void OnUpdate(IFramework framework)
