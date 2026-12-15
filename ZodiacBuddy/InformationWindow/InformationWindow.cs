@@ -63,19 +63,25 @@ public abstract class InformationWindow
             ? ImGuiWindowFlags.NoInputs
             : ImGuiWindowFlags.None;
 
-        if (ImGui.Begin(Name, flags))
+        // 直接掛在 UiBuilder.Draw：擲例外時 Dalamud 只記錄、不回收 Begin，所以 End 放 finally。
+        try
         {
-            DisplayRelicInfo(MainHandItem);
-            DisplayRelicInfo(OffhandItem);
-            DisplayBonusLight();
-
-            if (!InfoWindowConfiguration.ManualSize)
+            if (ImGui.Begin(Name, flags))
             {
-                ImGui.SetWindowSize(Name, Vector2.Zero);
+                DisplayRelicInfo(MainHandItem);
+                DisplayRelicInfo(OffhandItem);
+                DisplayBonusLight();
+
+                if (!InfoWindowConfiguration.ManualSize)
+                {
+                    ImGui.SetWindowSize(Name, Vector2.Zero);
+                }
             }
         }
-
-        ImGui.End();
+        finally
+        {
+            ImGui.End();
+        }
     }
 
     /// <summary>
@@ -104,7 +110,8 @@ public abstract class InformationWindow
 
         var vector = ImGui.CalcTextSize(relicName) with {Y = 0f};
 
-        return vector.X < 80 ? new Vector2(80, 0) : vector;
+        var minWidth = Util.Scale(80);
+        return vector.X < minWidth ? new Vector2(minWidth, 0) : vector;
     }
 
     private void DisplayBonusLight()
@@ -114,7 +121,8 @@ public abstract class InformationWindow
             return;
         }
 
-        if (BonusConfiguration.ActiveBonus.Count > 0)
+        var activeBonus = BonusConfiguration.ActiveBonus;
+        if (activeBonus.Count > 0)
         {
             ImGui.PushFont(UiBuilder.IconFont);
             ImGui.TextColored(ImGuiColors.DalamudYellow, FontAwesomeIcon.Lightbulb.ToIconString());
@@ -132,17 +140,22 @@ public abstract class InformationWindow
 
                 ImGui.SameLine();
                 ImGui.Text(
-                    $"Current bonus light window: {startWindowLocal} - {endWindowLocal} ({startWindowServerTime} - {endWindowServerTime} Server Time)");
+                    $"目前的光之加成時段：{startWindowLocal} - {endWindowLocal}（伺服器時間 {startWindowServerTime} - {endWindowServerTime}）");
             }
             else
             {
                 ImGui.SameLine();
-                ImGui.Text($"Bonus light window could not be found, this is a bug.");
+                ImGui.Text($"找不到光之加成時段，這是一個 bug。");
             }
 
-            foreach (var territoryId in BonusConfiguration.ActiveBonus)
+            foreach (var territoryId in activeBonus)
             {
-                var dutyName = BonusLightDuty.GetValue(territoryId).DutyName
+                if (!BonusLightDuty.TryGetValue(territoryId, out var duty) || duty == null)
+                {
+                    continue;
+                }
+
+                var dutyName = duty.DutyName
                     .Replace("Œ", "Oe")
                     .Replace("œ", "oe");
                 ImGui.Text($"\"{dutyName}\"");

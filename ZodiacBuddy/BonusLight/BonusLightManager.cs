@@ -1,13 +1,6 @@
 ﻿using FFXIVClientStructs.FFXIV.Client.UI;
-using LitJWT;
-using LitJWT.Algorithms;
-using Newtonsoft.Json;
 using System;
-using System.Collections.Generic;
-using System.Net.Http;
-using System.Text;
 using System.Threading;
-using System.Threading.Tasks;
 using ZodiacBuddy.Stages.Brave;
 using ZodiacBuddy.Stages.Novus;
 
@@ -15,29 +8,17 @@ namespace ZodiacBuddy.BonusLight;
 
 /// <summary>
 ///     Manager for tracking bonus light.
+///     只用本機偵測：刻意不連任何第三方伺服器（上游的社群同步無法確認適用台服，且回報會送出角色識別碼）。
 /// </summary>
 public class BonusLightManager : IDisposable
 {
-    private const string BaseUri = "https://zodiac-buddy-db.fly.dev";
-    private readonly JwtEncoder encoder;
-    private readonly HttpClient httpClient;
     private readonly Timer resetTimer;
-    private Timer? checkTimer;
 
     /// <summary>
     ///     Initializes a new instance of the <see cref="BonusLightManager" /> class.
     /// </summary>
     public BonusLightManager()
     {
-        // Congrats, you found the secret key.
-        var algoKey = Encoding.UTF8.GetBytes(
-            "BE11C9E53416BB9B9FB99B33C" +
-            "5B8AF0FA6A55CABB3F33774E3" +
-            "437AE83BF4E8DB");
-
-        encoder = new JwtEncoder(new HS256Algorithm(algoKey));
-        httpClient = new HttpClient();
-
         var timeOfDay = DateTime.UtcNow.TimeOfDay;
         var nextEvenHour = timeOfDay.Hours % 2 == 0
             ? TimeSpan.FromHours(timeOfDay.Hours + 2)
@@ -55,11 +36,6 @@ public class BonusLightManager : IDisposable
         resetTimer = new Timer(_ => ResetBonus(), null, delta, TimeSpan.FromHours(2));
     }
 
-    /// <summary>
-    ///     Gets a value indicating whether if the last request was successful.
-    /// </summary>
-    public bool LastRequestIsSuccess { get; private set; } = true;
-
     private static BonusLightConfiguration LightConfiguration
         => Service.Configuration.BonusLight;
 
@@ -69,8 +45,6 @@ public class BonusLightManager : IDisposable
         Service.ClientState.Login -= OnLogin;
         Service.ClientState.Logout -= OnLogout;
         resetTimer.Dispose();
-        checkTimer?.Dispose();
-        httpClient.Dispose();
     }
 
     /// <summary>
@@ -82,20 +56,20 @@ public class BonusLightManager : IDisposable
     /// <param name="message">Message to display.</param>
     public void AddLightBonus(uint territoryId, DateTime? detectionTime, bool onDutyFromBeginning, string message)
     {
-        if (LightConfiguration.ActiveBonus.Contains(territoryId))
+        if (LightConfiguration.HasActiveBonus(territoryId))
         {
             return;
         }
 
         NotifyLightBonus([message]);
 
-        // Don't report/add incomplete duty
+        // Don't add incomplete duty
         if (!onDutyFromBeginning || detectionTime == null)
         {
             return;
         }
 
-        // Don't report/add past bonus
+        // Don't add past bonus
         // Remove 5s to ignore the 5 first second of a new window
         // (Reduce false positive due to networking/loading)
         var reportTime = ((DateTime)detectionTime).AddSeconds(-5);
@@ -104,39 +78,7 @@ public class BonusLightManager : IDisposable
             return;
         }
 
-        LightConfiguration.ActiveBonus.Add(territoryId);
-
-        SendReport(territoryId, (DateTime)detectionTime);
-    }
-
-    /// <summary>
-    ///     Send a new bonus light event to the server.
-    /// </summary>
-    /// <param name="territoryId">Id of the duty with the light bonus.</param>
-    /// <param name="detectionTime">DateTime of the detection.</param>
-    private void SendReport(uint territoryId, DateTime detectionTime)
-    {
-        if (Service.ClientState.LocalPlayer == null)
-        {
-            return;
-        }
-
-        if (Service.ClientState.LocalPlayer.HomeWorld is {RowId: 0})
-        {
-            return;
-        }
-
-        var datacenter = Service.ClientState.LocalPlayer.HomeWorld.Value.DataCenter.RowId;
-        var world = Service.ClientState.LocalPlayer.HomeWorld.RowId;
-
-        var report = new Report(datacenter, world, territoryId, detectionTime);
-        var content = JsonConvert.SerializeObject(report);
-
-        var request = new HttpRequestMessage(HttpMethod.Post, $"{BaseUri}/reports/");
-        request.Headers.Add("x-access-token", GenerateJWT());
-        request.Content = new StringContent(content, Encoding.UTF8, "application/json");
-
-        Send(request, null);
+        LightConfiguration.AddActiveBonus(territoryId);
     }
 
     /// <summary>
@@ -173,68 +115,28 @@ public class BonusLightManager : IDisposable
 
     private void ResetBonus()
     {
-        LightConfiguration.ActiveBonus.Clear();
+        LightConfiguration.ClearActiveBonus();
     }
 
-    /// <summary>
-    ///     Retrieve the last report about light bonus for the current datacenter.
-    /// </summary>
-    private void RetrieveLastReport()
-    {
-        Service.Framework.RunOnFrameworkThread(() =>
-        {
-            if (Service.ClientState.LocalPlayer == null)
-            {
-                return;
-            }
-
-            if (Service.ClientState.LocalPlayer.HomeWorld.RowId is 0)
-            {
-                return;
-            }
-
-            var request = new HttpRequestMessage(HttpMethod.Get, $"{BaseUri}/reports/active");
-
-            Send(request, OnLastReportResponse);
-        });
-    }
-
+    // 舊版開過社群同步的使用者：登入後在聊天欄說明一次連線已移除，旗標存檔後不再出現。
     private void OnLogin()
     {
-        checkTimer?.Dispose();
-        checkTimer = new Timer(_ => RetrieveLastReport(), null, TimeSpan.FromSeconds(2), TimeSpan.FromMinutes(5));
-    }
-
-    private void OnLogout(int type, int code)
-    {
-        checkTimer?.Dispose();
-        ResetBonus();
-    }
-
-    private void OnLastReportResponse(string content)
-    {
-        var reports = JsonConvert.DeserializeObject<List<Report>>(content);
-        if (reports == null || reports.Count == 0)
+        if (!LightConfiguration.DisplayBonusDuty || LightConfiguration.CommunitySyncRemovalNoticeShown)
         {
             return;
         }
 
-        var listUpdated = new List<string> {"New light bonus detected"};
-        foreach (var report in reports)
-        {
-            if (ReportStillActive(report.Date) &&
-                BonusLightDuty.TryGetValue(report.TerritoryId, out var duty) &&
-                !LightConfiguration.ActiveBonus.Contains(report.TerritoryId))
-            {
-                LightConfiguration.ActiveBonus.Add(report.TerritoryId);
-                listUpdated.Add($" {duty!.DutyName}"); // This '' is an arrow in game
-            }
-        }
+        LightConfiguration.CommunitySyncRemovalNoticeShown = true;
+        Service.Configuration.Save();
+        Service.Plugin.PrintMessage(
+            "光之加成的社群伺服器同步已移除：插件不再向第三方伺服器取得或回報光之加成。" +
+            "資訊視窗只會列出你自己在副本中偵測到的加成。" +
+            "原因：該伺服器的資料無法確認適用於台服，回報也會送出可辨認角色的識別碼。");
+    }
 
-        if (listUpdated.Count > 1)
-        {
-            NotifyLightBonus(listUpdated.ToArray());
-        }
+    private void OnLogout(int type, int code)
+    {
+        ResetBonus();
     }
 
     private bool ReportStillActive(DateTime reportDateTime)
@@ -245,46 +147,5 @@ public class BonusLightManager : IDisposable
             : TimeSpan.FromHours(timeOfDay.Hours - 1);
         var deltaSinceLastEvenHour = timeOfDay - lastEvenHour;
         return reportDateTime >= DateTime.UtcNow.Subtract(deltaSinceLastEvenHour);
-    }
-
-    private void Send(HttpRequestMessage request, Action<string>? successCallback)
-    {
-        Task.Run(async () =>
-        {
-            try
-            {
-                var response = await httpClient.SendAsync(request);
-                var content = await response.Content.ReadAsStringAsync();
-
-                LastRequestIsSuccess = response.IsSuccessStatusCode;
-                if (!response.IsSuccessStatusCode)
-                {
-                    Service.PluginLog.Warning($"{request.RequestUri} => [{response.StatusCode:D}] {content}");
-                    return;
-                }
-
-                Service.PluginLog.Verbose($"{request.RequestUri} => [{response.StatusCode:D}] {content}");
-                successCallback?.Invoke(content);
-            }
-            catch (HttpRequestException e)
-            {
-                Service.PluginLog.Error($"{request.RequestUri} => {e}");
-                LastRequestIsSuccess = false;
-            }
-        });
-    }
-
-    private string GenerateJWT()
-    {
-        var payload = new Dictionary<string, object>
-        {
-            {"sub", Service.ClientState.LocalContentId},
-            {"aud", "ZodiacBuddy"},
-            {"iss", "ZodiacBuddyDB"},
-            {"iat", DateTimeOffset.UtcNow.ToUnixTimeSeconds()},
-            {"version", 3}, // message version to compare with the server
-        };
-
-        return encoder.Encode(payload, TimeSpan.FromMinutes(15));
     }
 }

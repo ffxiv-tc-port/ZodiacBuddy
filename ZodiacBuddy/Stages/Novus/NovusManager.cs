@@ -81,13 +81,13 @@ internal class NovusManager : IDisposable
             return;
         }
 
-        var componentNode = (AtkComponentNode*)addon->UldManager.SearchNodeById(nodeId);
-        if (componentNode == null)
+        var component = Util.AsComponent(addon->UldManager.SearchNodeById(nodeId), $"RelicGlass#{nodeId}");
+        if (component == null)
         {
             return;
         }
 
-        var lightText = (AtkTextNode*)componentNode->Component->UldManager.SearchNodeById(8);
+        var lightText = Util.AsTextNode(component->UldManager.SearchNodeById(8), $"RelicGlass#{nodeId}/8");
         if (lightText == null)
         {
             return;
@@ -96,7 +96,7 @@ internal class NovusManager : IDisposable
         if (Configuration.ShowNumbersInRelicGlass)
         {
             var value = item.SpiritbondOrCollectability;
-            lightText->SetText($"{lightText->NodeText} {value}/2000");
+            Util.AppendNodeText(lightText, $" {value}/2000");
         }
 
         if (!Configuration.DontPlayRelicGlassAnimation)
@@ -104,13 +104,13 @@ internal class NovusManager : IDisposable
             return;
         }
 
-        var analyzeText = (AtkTextNode*)componentNode->Component->UldManager.SearchNodeById(7);
+        var analyzeText = Util.AsTextNode(component->UldManager.SearchNodeById(7), $"RelicGlass#{nodeId}/7");
         if (analyzeText == null)
         {
             return;
         }
 
-        analyzeText->SetText(lightText->NodeText.ToString());
+        Util.CopyNodeText(lightText, analyzeText);
     }
 
     private void OnUpdate(IFramework framework)
@@ -123,8 +123,11 @@ internal class NovusManager : IDisposable
                 return;
             }
 
-            var mainhand = Util.GetEquippedItem(0);
-            var offhand = Util.GetEquippedItem(1);
+            if (!Util.TryGetEquippedItem(0, out var mainhand) || !Util.TryGetEquippedItem(1, out var offhand))
+            {
+                window.ShowWindow = false;
+                return;
+            }
 
             var shouldShowWindow =
                 NovusRelic.Items.ContainsKey(mainhand.ItemId) ||
@@ -169,12 +172,12 @@ internal class NovusManager : IDisposable
 
         foreach (var lightLevel in BonusLightValues)
         {
-            if (!message.ToString().Contains(lightLevel.Message))
+            if (lightLevel.Message.Length == 0 || !message.ToString().Contains(lightLevel.Message))
             {
                 continue;
             }
 
-            Service.Plugin.PrintMessage($"Light Intensity has increased by {lightLevel.Intensity}.");
+            Service.Plugin.PrintMessage($"光之強度增加了 {lightLevel.Intensity}。");
 
             var territoryId = Service.ClientState.TerritoryType;
             if (!BonusLightDuty.TryGetValue(territoryId, out var territoryLight))
@@ -188,7 +191,7 @@ internal class NovusManager : IDisposable
             }
 
             Service.BonusLightManager.AddLightBonus(territoryId, dutyBeginning, onDutyFromBeginning,
-                $"Light bonus detected on \"{territoryLight.DutyName}\"");
+                $"偵測到「{territoryLight.DutyName}」有光之加成");
             return;
         }
     }
