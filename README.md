@@ -1,3 +1,5 @@
+> 本插件已於 2026-12 退役，不再更新。
+
 # Zodiac Buddy
 
 [foophoof/ZodiacBuddy](https://github.com/foophoof/ZodiacBuddy) 的台服移植版。
